@@ -132,17 +132,31 @@ function renderPerTradeChart(tradeSeries, cumulativeChecked) {
       }
     });
   } else {
-    // UPDATE IN PLACE (no destroy) → smooth point-to-point tween
-    const ds = window._tradeChart.data.datasets[0];
+    // UPDATE IN PLACE — also update labels to match the filtered series
+    const chart = window._tradeChart;
+
+    const newLabels = tradeSeries.labels || [];
+    const newData   = nextData || [];
+
+    // Keep lengths aligned (defensive — should already match)
+    const n = Math.min(newLabels.length, newData.length);
+    if (newLabels.length !== newData.length) {
+      console.warn("Per-trade: labels/data length mismatch", newLabels.length, newData.length);
+    }
+
+    // 1) replace labels (use the same array reference to avoid weird cache issues)
+    chart.data.labels.length = 0;
+    for (let i = 0; i < n; i++) chart.data.labels.push(newLabels[i]);
+
+    // 2) replace dataset data + styling
+    const ds = chart.data.datasets[0];
     ds.label = cumulativeChecked ? "Equity Curve (cumulative)" : "Per-Trade PnL";
-    ds.data = nextData;                          // same length → animated morph
-    ds.segment.borderColor = nextSegColor;       // swap the segment color logic
+    ds.data = newData.slice(0, n);
+    ds.segment = { borderColor: nextSegColor };
 
-    // If your y-axis range is very different between modes, you can optionally:
-    // window._tradeChart.options.scales.y.suggestedMin = Math.min(0, ...nextData);
-    // window._tradeChart.options.scales.y.suggestedMax = Math.max(0, ...nextData);
+    // 3) redraw
+    chart.update("active");
 
-    window._tradeChart.update("active");         // use the smoother transition
   }
 }
 
@@ -211,7 +225,7 @@ function renderPerTradeChart(tradeSeries, cumulativeChecked) {
         // destroy old charts if present
         if (window._dailyChart)  window._dailyChart.destroy();
         if (window._symbolChart) window._symbolChart.destroy();
-        if (window._tradeChart)  window._tradeChart.destroy();  // NEW
+        // if (window._tradeChart)  window._tradeChart.destroy();  // NEW
 
         // Build positive/negative datasets for area fills to zero baseline
         const pos = daily.values.map(v => (v >= 0 ? v : null));
@@ -354,6 +368,22 @@ function renderPerTradeChart(tradeSeries, cumulativeChecked) {
         e.preventDefault();
         renderCharts().catch(console.error);
     });
+
+      // Auto-run once on first load so charts (incl. per-trade) render with current filters
+      document.addEventListener('DOMContentLoaded', () => {
+        // if you have a submit handler that prevents default, dispatching 'submit' will use it
+        const form = document.getElementById('chart-filters');
+        let usedSubmit = false;
+        if (form) {
+          const ev = new Event('submit', { cancelable: true });
+          usedSubmit = form.dispatchEvent(ev) === false; // if your submit handler called preventDefault
+        }
+        if (!usedSubmit) {
+          // Fallback: just render directly
+          renderCharts().catch(console.error);
+        }
+      });
+
     </script>
 
 {% endblock %}

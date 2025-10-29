@@ -16,6 +16,7 @@ import calendar as _cal
 from datetime import date, datetime, timedelta
 import openpyxl
 from io import TextIOWrapper
+import re
 
 PNL_EXPR = Case(
     When(side="BUY",  then=(F("exit_price") - F("price")) * F("quantity")),
@@ -76,16 +77,28 @@ def _annotate_pnl(qs):
     )
 
 # --- helper: parse datetime from query params (accepts date or datetime-local) ---
-def _parse_dt(s: str | None):
+def _parse_dt(s):
     if not s:
         return None
-    fmts = ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"]
-    for fmt in fmts:
+
+    # Try multiple timestamp formats
+    formats = [
+        "%Y-%m-%dT%H:%M",        # 2025-10-21T09:50
+        "%Y-%m-%d %H:%M:%S",     # 2025-10-21 09:50:01
+        "%Y-%m-%d",              # 2025-10-21
+        "%m/%d/%y %I:%M:%S%p",   # 10/21/25 09:50:01AM  ✅ your format
+        "%m/%d/%Y %I:%M:%S%p",   # 10/21/2025 09:50:01AM (4-digit year)
+        "%m/%d/%y %I:%M%p",      # 10/21/25 09:50AM (no seconds)
+    ]
+
+    for fmt in formats:
         try:
-            dt = timezone.datetime.strptime(s, fmt)
+            dt = datetime.strptime(s.strip(), fmt)
             return timezone.make_aware(dt)
-        except ValueError:
+        except Exception:
             continue
+
+    # Return None if all formats fail
     return None
 
 
@@ -99,58 +112,45 @@ def _excel_serial_to_datetime(n: float):
 
 def _coerce_dt_any(val):
     """
-    Accepts:
-      - datetime/date objects
-      - Excel serial numbers (int/float)
-      - strings in many common formats
-    Returns a timezone-aware datetime or None.
+    Parse many date/time string formats into an aware datetime.
+    Handles e.g. '10/21/25 09:50:01AM' and variants.
     """
-    if val in (None, ""):
+    if not val:
         return None
-
-    # 1) Python datetime/date
     if isinstance(val, datetime):
         return timezone.make_aware(val) if timezone.is_naive(val) else val
-    if isinstance(val, date):
-        dt = datetime(val.year, val.month, val.day)
-        return timezone.make_aware(dt)
 
-    # 2) Excel serial (int/float)
-    if isinstance(val, (int, float)):
-        try:
-            return _excel_serial_to_datetime(val)
-        except Exception:
-            pass  # fall through to string parsing
-
-    # 3) Strings
     s = str(val).strip()
-    # common ISO variants and “datetime-local” variants
+    # Normalize AM/PM spacing (allow "  AM" or "AM")
+    s = re.sub(r"\s*(AM|PM)$", r"\1", s, flags=re.IGNORECASE)
+
     fmts = [
-        "%Y-%m-%dT%H:%M:%S.%f%z",
-        "%Y-%m-%dT%H:%M:%S%z",
-        "%Y-%m-%dT%H:%M:%S.%f",
-        "%Y-%m-%dT%H:%M:%S",
-        "%Y-%m-%dT%H:%M",
+        # Your CSV style (2-digit year, 12h clock)
+        "%m/%d/%y %I:%M:%S%p",  # 10/21/25 09:50:01AM
+        "%m/%d/%y %I:%M%p",     # 10/21/25 09:50AM (no seconds)
+        "%m/%d/%Y %I:%M:%S%p",  # 10/21/2025 09:50:01AM
+        "%m/%d/%Y %I:%M%p",     # 10/21/2025 09:50AM
 
-        "%Y-%m-%d %H:%M:%S.%f%z",
-        "%Y-%m-%d %H:%M:%S%z",
-        "%Y-%m-%d %H:%M:%S.%f",
-        "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%d %H:%M",
+        # ISO-ish
+        "%Y-%m-%d %H:%M:%S",    # 2025-10-21 09:50:01
+        "%Y-%m-%d %H:%M",       # 2025-10-21 09:50
+        "%Y-%m-%dT%H:%M:%S",    # 2025-10-21T09:50:01
+        "%Y-%m-%dT%H:%M",       # 2025-10-21T09:50
+        "%Y-%m-%d",             # 2025-10-21 (date only)
 
-        "%Y-%m-%d",  # date-only
+        # US 24h variants (if any)
+        "%m/%d/%Y %H:%M:%S",
+        "%m/%d/%Y %H:%M",
+        "%m/%d/%y %H:%M:%S",
+        "%m/%d/%y %H:%M",
     ]
-    # allow trailing 'Z' for UTC
-    if s.endswith("Z"):
-        s = s[:-1] + "+0000"
+
     for fmt in fmts:
         try:
             dt = datetime.strptime(s, fmt)
-            # if parsed with %z it’s already aware; else make aware
-            return dt if dt.tzinfo else timezone.make_aware(dt)
+            return timezone.make_aware(dt)
         except ValueError:
-            continue
-
+            pass
     return None
 
 
@@ -460,10 +460,6 @@ def api_symbol_pnl(request):
 
 
 
-@login_required
-def trades_list(request):
-    trades = Trade.objects.filter(owner=request.user).order_by("-entry_time")
-    return render(request, "trades/list.html", {"trades": trades})
 
 @login_required
 def trades_create(request):

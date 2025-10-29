@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% load static %}
-
 {% block extra_css %}
 <style>
   .trades-scope .toolbar {
@@ -114,19 +113,21 @@
 
   <!-- Pagination -->
   {% if page_obj.paginator.num_pages > 1 %}
-  <div class="pagi">
-    {% with q=request.GET.urlencode %}
-      {% if page_obj.has_previous %}
-        <a class="btn" href="?page=1{% if q %}&{{ q }}{% endif %}">« First</a>
-        <a class="btn" href="?page={{ page_obj.previous_page_number }}{% if q %}&{{ q }}{% endif %}">‹ Prev</a>
-      {% endif %}
-      <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-      {% if page_obj.has_next %}
-        <a class="btn" href="?page={{ page_obj.next_page_number }}{% if q %}&{{ q }}{% endif %}">Next ›</a>
-        <a class="btn" href="?page={{ page_obj.paginator.num_pages }}{% if q %}&{{ q }}{% endif %}">Last »</a>
-      {% endif %}
-    {% endwith %}
-  </div>
+    <div class="pagi">
+      {% with q=request.GET.urlencode %}
+        {% if page_obj.has_previous %}
+          <a class="btn" href="?{% if q %}{{ q }}&{% endif %}page=1">« First</a>
+          <a class="btn" href="?{% if q %}{{ q }}&{% endif %}page={{ page_obj.previous_page_number }}">‹ Prev</a>
+        {% endif %}
+
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+
+        {% if page_obj.has_next %}
+          <a class="btn" href="?{% if q %}{{ q }}&{% endif %}page={{ page_obj.next_page_number }}">Next ›</a>
+          <a class="btn" href="?{% if q %}{{ q }}&{% endif %}page={{ page_obj.paginator.num_pages }}">Last »</a>
+        {% endif %}
+      {% endwith %}
+    </div>
   {% endif %}
 
 </div>
